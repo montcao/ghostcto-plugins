@@ -7,6 +7,7 @@
 //! an animation frame while a ghost is working; when nothing works it sleeps.
 
 mod events;
+mod flow;
 mod herdr;
 mod ledger;
 mod model;
@@ -473,6 +474,7 @@ fn run_pane() -> Result<(), String> {
             };
             let view = ui::View {
                 board: &app.board,
+                flow: &app.ledger.flow,
                 watching: watched.as_ref().map(|(p, t)| (p.as_str(), t.as_str())),
                 notice: app.notice.as_deref(),
                 frame: app.frame,

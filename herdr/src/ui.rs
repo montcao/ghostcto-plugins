@@ -180,7 +180,8 @@ pub fn draw(f: &mut Frame, view: &View) -> Layout {
     }
     if flow_height > 0 {
         let working = view.board.agent == AgentStatus::Working;
-        flow::draw(f, strip, view.flow, working, view.frame, view.now);
+        let names = |slug: &str| name_of(view.board, slug);
+        flow::draw(f, strip, view.flow, working, view.frame, view.now, &names);
     }
     f.render_widget(
         Paragraph::new("─".repeat(body.width as usize)).style(dim()),

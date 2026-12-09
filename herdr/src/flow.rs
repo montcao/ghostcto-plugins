@@ -1,12 +1,15 @@
 //! The delivery line for the watched session, tied to GhostCTO profiles:
 //! code is written, the Security profile checks it, then the Committer
-//! profile records it.
+//! profile records it. The code stage names the profile that wrote the code,
+//! such as Web Designer for a UI change.
 //!
 //! Only profile runs move a change forward; git and other tools are not
 //! watched. A change closes when the Committer profile has run and the turn
 //! ends or new code is written. A Committer run with no Security run since
 //! the last edit is marked as having skipped security, and an edit after a
 //! Security run makes that run stale.
+
+use std::collections::HashMap;
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -44,6 +47,8 @@ impl Stage {
 pub struct Change {
     /// Last file edit.
     pub code: Option<u64>,
+    /// Profiles that made the edits, in the order they first edited.
+    pub authors: Vec<String>,
     /// Last Security profile run after the last edit.
     pub security: Option<u64>,
     /// First Committer profile run.
@@ -68,6 +73,8 @@ pub struct Flow {
     pub history: Vec<Change>,
     /// The stage the open change reached last in the current turn.
     pub at: Option<Stage>,
+    /// The profile each agent started last in the current turn.
+    active: HashMap<String, String>,
 }
 
 impl Flow {
@@ -77,17 +84,12 @@ impl Flow {
             return;
         }
         match event.kind() {
-            Some(Kind::Skill) => match slug_for_skill(&event.skill).as_deref() {
-                Some("security") if self.current.commit.is_none() => {
-                    self.current.security = Some(event.ts);
-                    self.at = Some(Stage::Security);
+            Some(Kind::Skill) => {
+                if let Some(slug) = slug_for_skill(&event.skill) {
+                    self.active.insert(event.agent.clone(), slug);
                 }
-                Some("committer") => {
-                    self.current.commit.get_or_insert(event.ts);
-                    self.at = Some(Stage::Commit);
-                }
-                _ => {}
-            },
+                self.skill(event);
+            }
             Some(Kind::Tool)
                 if matches!(
                     event.tool.as_str(),
@@ -95,13 +97,35 @@ impl Flow {
                 ) =>
             {
                 self.close();
+                let author = self
+                    .active
+                    .get(&event.agent)
+                    .or_else(|| self.active.get(""));
+                if let Some(slug) = author.filter(|s| !self.current.authors.contains(s)) {
+                    self.current.authors.push(slug.clone());
+                }
                 self.current.code = Some(event.ts);
                 self.current.security = None;
                 self.at = Some(Stage::Code);
             }
             Some(Kind::Stop) => {
+                self.active.clear();
                 self.close();
                 self.at = None;
+            }
+            _ => {}
+        }
+    }
+
+    fn skill(&mut self, event: &Event) {
+        match slug_for_skill(&event.skill).as_deref() {
+            Some("security") if self.current.commit.is_none() => {
+                self.current.security = Some(event.ts);
+                self.at = Some(Stage::Security);
+            }
+            Some("committer") => {
+                self.current.commit.get_or_insert(event.ts);
+                self.at = Some(Stage::Commit);
             }
             _ => {}
         }
@@ -195,11 +219,16 @@ pub fn line(
     label: &str,
     live: bool,
     at: Option<Stage>,
-    working: bool,
-    frame: usize,
+    blink: bool,
     width: u16,
+    names: &dyn Fn(&str) -> String,
 ) -> Line<'static> {
     let short = width < 52;
+    let code_word = match change.authors.split_last() {
+        None => "code".to_string(),
+        Some((last, [])) => names(last),
+        Some((last, rest)) => format!("{} +{}", names(last), rest.len()),
+    };
     let m = marks(change, live, at);
     let mut spans = vec![Span::styled(
         format!("{label:<9.9} "),
@@ -214,14 +243,18 @@ pub fn line(
             };
             spans.push(Span::styled(rule, style));
         }
-        spans.push(mark_span(m[i], working && frame % 2 == 1));
+        spans.push(mark_span(m[i], blink));
         let word_style = match m[i] {
             Mark::Skipped => Style::new().fg(Color::Red),
             Mark::Active => Style::new().fg(Color::Yellow),
             Mark::Done => Style::new(),
             _ => Style::new().add_modifier(Modifier::DIM),
         };
-        spans.push(Span::styled(format!(" {} ", stage.word(short)), word_style));
+        let word = match stage {
+            Stage::Code => code_word.as_str(),
+            other => other.word(short),
+        };
+        spans.push(Span::styled(format!(" {word} "), word_style));
     }
     if m[1] == Mark::Skipped || (live && change.skipped_security()) {
         spans.push(Span::styled(
@@ -248,7 +281,15 @@ fn age(now: u64, ts: u64) -> String {
     }
 }
 
-pub fn draw(f: &mut Frame, area: Rect, flow: &Flow, working: bool, frame: usize, now: u64) {
+pub fn draw(
+    f: &mut Frame,
+    area: Rect,
+    flow: &Flow,
+    working: bool,
+    frame: usize,
+    now: u64,
+    names: &dyn Fn(&str) -> String,
+) {
     let mut lines = vec![Line::styled(
         "Delivery  code → Security → Committer",
         Style::new().add_modifier(Modifier::BOLD),
@@ -264,9 +305,9 @@ pub fn draw(f: &mut Frame, area: Rect, flow: &Flow, working: bool, frame: usize,
             &label,
             live,
             flow.at,
-            working && live,
-            frame,
+            working && live && frame % 2 == 1,
             area.width,
+            names,
         ));
     }
     f.render_widget(Paragraph::new(lines), area);
@@ -298,6 +339,10 @@ mod tests {
         ))
     }
 
+    fn plain(slug: &str) -> String {
+        slug.to_string()
+    }
+
     fn text(line: &Line) -> String {
         line.spans.iter().map(|s| s.content.as_ref()).collect()
     }
@@ -314,7 +359,7 @@ mod tests {
         assert_eq!((c.code, c.security, c.commit), (Some(1), Some(2), Some(3)));
         assert!(!c.skipped_security());
         assert!(f.rows(3).iter().all(|(live, _)| !live));
-        let l = text(&line(c, "1m ago", false, None, false, 0, 80));
+        let l = text(&line(c, "1m ago", false, None, false, 80, &plain));
         assert!(l.contains("● code ━━ ● security ━━ ● commit"), "{l}");
         assert!(!l.contains("no security"));
     }
@@ -326,7 +371,7 @@ mod tests {
         f.apply(&tool(2, "Bash", "git commit, git push"));
         f.apply(&stop(3));
         assert!(f.history.is_empty());
-        let l = text(&line(&f.current, "open", true, f.at, false, 0, 80));
+        let l = text(&line(&f.current, "open", true, f.at, false, 80, &plain));
         assert!(l.contains("● code ── ○ security ── ○ commit"), "{l}");
     }
 
@@ -335,12 +380,12 @@ mod tests {
         let mut f = Flow::default();
         f.apply(&tool(1, "Write", "/a.rs"));
         f.apply(&skill(2, "ghostcto-committer"));
-        let l = text(&line(&f.current, "working", true, f.at, true, 0, 80));
+        let l = text(&line(&f.current, "working", true, f.at, false, 80, &plain));
         assert!(l.contains("✗ security ━━ ◉ commit"), "{l}");
         assert!(l.contains("no security check"), "{l}");
         f.apply(&tool(3, "Edit", "/b.rs"));
         assert!(f.history[0].skipped_security(), "next edit closes it");
-        let l = text(&line(&f.history[0], "x", false, None, false, 0, 80));
+        let l = text(&line(&f.history[0], "x", false, None, false, 80, &plain));
         assert!(l.contains("✗ security ━━ ● commit") && l.contains("no security check"));
         assert_eq!(f.current.code, Some(3));
     }
@@ -360,9 +405,9 @@ mod tests {
     fn live_row_pulses_the_active_stage() {
         let mut f = Flow::default();
         f.apply(&tool(1, "Edit", "/a.rs"));
-        let l = text(&line(&f.current, "working", true, f.at, true, 0, 80));
+        let l = text(&line(&f.current, "working", true, f.at, false, 80, &plain));
         assert!(l.contains("◉ code ── ○ security"), "{l}");
-        let l = text(&line(&f.current, "working", true, f.at, true, 1, 80));
+        let l = text(&line(&f.current, "working", true, f.at, true, 80, &plain));
         assert!(l.contains("○ code ── ○ security"), "{l}");
     }
 
@@ -373,6 +418,31 @@ mod tests {
             r#"{"v":1,"pane":"p","skill":"ghostcto:committer"}"#.to_string()
         ));
         assert!(f.rows(3).is_empty());
+    }
+
+    #[test]
+    fn code_names_the_profile_that_wrote_it() {
+        let mut f = Flow::default();
+        f.apply(&skill(1, "ghostcto:web-designer"));
+        f.apply(&tool(2, "Edit", "/page.css"));
+        let l = text(&line(&f.current, "open", true, f.at, false, 80, &plain));
+        assert!(l.contains("◉ web-designer ── ○ security"), "{l}");
+        f.apply(&skill(3, "ghostcto:developer"));
+        f.apply(&tool(4, "Edit", "/a.rs"));
+        f.apply(&skill(5, "ghostcto:security"));
+        f.apply(&skill(6, "ghostcto:committer"));
+        f.apply(&stop(7));
+        let c = &f.history[0];
+        assert_eq!(c.authors, vec!["web-designer", "developer"]);
+        let l = text(&line(c, "x", false, None, false, 80, &plain));
+        assert!(
+            l.contains("● developer +1 ━━ ● security ━━ ● commit"),
+            "{l}"
+        );
+        f.apply(&tool(8, "Edit", "/b.rs"));
+        assert!(f.current.authors.is_empty(), "profiles end with the turn");
+        let l = text(&line(&f.current, "open", true, f.at, false, 80, &plain));
+        assert!(l.contains(" code ── "), "{l}");
     }
 
     #[test]
@@ -388,7 +458,7 @@ mod tests {
         f.apply(&tool(1, "Edit", "/a.rs"));
         f.apply(&skill(2, "ghostcto:committer"));
         f.apply(&stop(3));
-        let l = text(&line(&f.history[0], "x", false, None, false, 0, 40));
+        let l = text(&line(&f.history[0], "x", false, None, false, 40, &plain));
         assert!(
             l.contains("✗ sec ") && l.contains("no security check"),
             "{l}"

@@ -10,6 +10,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
 
+use crate::flow::{self, Flow};
 use crate::ledger::Report;
 use crate::model::{AgentStatus, Board, Ghost, GhostState};
 use crate::recap::{Recap, Source};
@@ -34,6 +35,7 @@ pub struct Detail {
 
 pub struct View<'a> {
     pub board: &'a Board,
+    pub flow: &'a Flow,
     pub watching: Option<(&'a str, &'a str)>,
     pub notice: Option<&'a str>,
     pub frame: usize,
@@ -144,12 +146,22 @@ pub fn draw(f: &mut Frame, view: &View) -> Layout {
     } else {
         (ghosts.len() as u16).min(body.height / 2)
     };
+    let above = body.height.saturating_sub(lower_height + 1);
+    let flow_height = match flow::height(view.flow) {
+        h if h > 0 && above >= TOP_MIN + h => h,
+        _ => 0,
+    };
     let top = Rect {
-        height: body.height.saturating_sub(lower_height + 1),
+        height: above - flow_height,
+        ..body
+    };
+    let strip = Rect {
+        y: top.bottom(),
+        height: flow_height,
         ..body
     };
     let rule = Rect {
-        y: top.bottom(),
+        y: strip.bottom(),
         height: 1,
         ..body
     };
@@ -165,6 +177,11 @@ pub fn draw(f: &mut Frame, view: &View) -> Layout {
     {
         Some((detail, ghost)) => draw_detail(f, top, view, detail, ghost),
         None => draw_recap(f, top, view),
+    }
+    if flow_height > 0 {
+        let working = view.board.agent == AgentStatus::Working;
+        let names = |slug: &str| name_of(view.board, slug);
+        flow::draw(f, strip, view.flow, working, view.frame, view.now, &names);
     }
     f.render_widget(
         Paragraph::new("─".repeat(body.width as usize)).style(dim()),
@@ -568,6 +585,7 @@ mod tests {
     fn view<'a>(board: &'a Board, recap: RecapState<'a>, detail: Option<&'a Detail>) -> View<'a> {
         View {
             board,
+            flow: Box::leak(Box::default()),
             watching: Some(("w9:p1", "Ghostcto bigboss profile")),
             notice: None,
             frame: 0,
@@ -769,5 +787,32 @@ mod tests {
         let b = Board::new(vec![]);
         let (screen, _) = render(40, 6, &view(&b, RecapState::None, None));
         assert!(screen[0].starts_with("No GhostCTO profiles found."));
+    }
+
+    #[test]
+    fn delivery_strip_sits_above_the_ghosts_and_flags_a_skipped_check() {
+        let mut flow = Flow::default();
+        for line in [
+            r#"{"v":1,"pane":"p","ts":900,"kind":"tool","tool":"Edit","detail":"/a.rs"}"#,
+            r#"{"v":1,"pane":"p","ts":940,"kind":"skill","skill":"ghostcto:committer"}"#,
+            r#"{"v":1,"pane":"p","ts":950,"kind":"stop"}"#,
+        ] {
+            flow.apply(&crate::events::parse_line(line).unwrap());
+        }
+        let b = board();
+        let mut v = view(&b, RecapState::None, None);
+        v.flow = &flow;
+        let (screen, _) = render(80, 30, &v);
+        let title = screen
+            .iter()
+            .position(|l| l.starts_with("Delivery"))
+            .expect("strip drawn");
+        let row = &screen[title + 1];
+        assert!(
+            row.contains("1m ago") && row.contains("✗ security"),
+            "{row}"
+        );
+        assert!(row.contains("no security check"), "{row}");
+        assert!(screen[title + 2].starts_with("─"), "rule follows the strip");
     }
 }

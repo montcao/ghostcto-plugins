@@ -17,6 +17,14 @@ reports the agent blocked, and goes back to **idle** when the turn ends.
   edited, files it read, commands it ran, subagents it delegated to, and the
   commits it made. These are recorded facts, not a model's summary. `Esc`
   goes back.
+- **Delivery line.** Above the ghosts, each change is drawn as a line tied to
+  the GhostCTO profiles: code → Security → Committer. Code is any file edit,
+  named after the profile that made it, such as Web Designer for a UI change
+  (`+1` when more than one did); the other two stages move only when that
+  profile runs, not on git commands. The open change shows the stage the agent is on, pulsing while it
+  works; the last three committed changes follow it. A Committer run with no
+  Security run since the last edit shows a red ✗ at security and "no
+  security check". An edit after a Security run makes the check stale.
 
 ## Install
 

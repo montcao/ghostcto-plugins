@@ -9,6 +9,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use crate::events::{Event, Kind};
+use crate::flow::Flow;
 use crate::roster::slug_for_skill;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,10 +35,13 @@ pub struct Ledger {
     /// Session log path from the last turn end, where Claude Code's own
     /// recaps are kept.
     pub transcript: Option<String>,
+    /// Where the session's changes are on the way from edit to push.
+    pub flow: Flow,
 }
 
 impl Ledger {
     pub fn apply(&mut self, event: &Event) {
+        self.flow.apply(event);
         match event.kind() {
             Some(Kind::Skill) => {
                 if let Some(slug) = slug_for_skill(&event.skill) {

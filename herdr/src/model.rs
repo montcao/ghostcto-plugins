@@ -5,7 +5,7 @@
 //! agent idle, which is the end of the turn. While herdr reports the agent
 //! blocked, a lit ghost reads "needs you" instead of "working".
 
-use crate::roster::{Profile, slug_for_skill};
+use crate::roster::Profile;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AgentStatus {
@@ -68,10 +68,12 @@ pub struct Board {
     pub used: Vec<(String, usize)>,
     /// The profile used most recently in this session.
     pub last: Option<String>,
+    /// The profile holding the coordinator role, whose portrait heads the pane.
+    pub coordinator: String,
 }
 
 impl Board {
-    pub fn new(profiles: Vec<Profile>) -> Self {
+    pub fn new(profiles: Vec<Profile>, coordinator: &str) -> Self {
         Board {
             ghosts: profiles
                 .into_iter()
@@ -84,13 +86,14 @@ impl Board {
             agent: AgentStatus::Unknown,
             used: Vec::new(),
             last: None,
+            coordinator: coordinator.to_string(),
         }
     }
 
     /// Counts a skill use without lighting a ghost: for the session's earlier
     /// turns, read when the pane starts watching it.
-    pub fn record(&mut self, skill: &str) -> Option<String> {
-        let slug = slug_for_skill(skill)?;
+    pub fn record(&mut self, slug: &str) -> Option<String> {
+        let slug = slug.to_string();
         if !self.ghosts.iter().any(|g| g.profile.slug == slug) {
             self.ghosts.push(Ghost {
                 profile: Profile::from_slug(&slug),
@@ -110,16 +113,14 @@ impl Board {
         self.ghosts.iter().find(|g| g.profile.slug == slug)
     }
 
-    /// Lights the ghost for `skill`. Returns false for a skill that is not a
-    /// GhostCTO profile. A profile missing from the roster is added: the event
-    /// proves it is installed somewhere the roster did not look.
-    /// Lights the ghost for `skill`, started by the main agent (`agent` empty)
+    /// Lights the ghost for profile `slug`, started by the main agent (`agent` empty)
     /// or by a subagent. One profile works at a time in the main agent: the
     /// one started last, so a hand-off from Big Boss to Committer moves the
     /// light. A subagent's profile lights alongside without dimming others.
-    /// Returns false for a skill that is not a GhostCTO profile.
-    pub fn skill_started(&mut self, skill: &str, agent: &str) -> bool {
-        let Some(slug) = self.record(skill) else {
+    /// A profile missing from the roster is added: the event proves it is
+    /// installed somewhere the roster did not look.
+    pub fn skill_started(&mut self, slug: &str, agent: &str) -> bool {
+        let Some(slug) = self.record(slug) else {
             return false;
         };
         let lit = match self.agent {
@@ -173,10 +174,13 @@ mod tests {
     use super::*;
 
     fn board() -> Board {
-        let mut b = Board::new(vec![
-            Profile::from_slug("bigboss"),
-            Profile::from_slug("committer"),
-        ]);
+        let mut b = Board::new(
+            vec![
+                Profile::from_slug("bigboss"),
+                Profile::from_slug("committer"),
+            ],
+            "bigboss",
+        );
         b.agent_status(AgentStatus::Working);
         b
     }
@@ -192,24 +196,17 @@ mod tests {
     #[test]
     fn skill_start_lights_only_its_ghost() {
         let mut b = board();
-        assert!(b.skill_started("ghostcto:committer", ""));
+        assert!(b.skill_started("committer", ""));
         assert_eq!(state(&b, "committer"), GhostState::Working);
         assert_eq!(state(&b, "bigboss"), GhostState::Idle);
         assert!(b.animating());
     }
 
     #[test]
-    fn plugin_start_skill_is_big_boss() {
-        let mut b = board();
-        b.skill_started("ghostcto:start", "");
-        assert_eq!(state(&b, "bigboss"), GhostState::Working);
-    }
-
-    #[test]
     fn the_profile_started_last_is_the_one_working() {
         let mut b = board();
-        b.skill_started("ghostcto:start", "");
-        b.skill_started("ghostcto:committer", "");
+        b.skill_started("bigboss", "");
+        b.skill_started("committer", "");
         assert_eq!(state(&b, "bigboss"), GhostState::Idle);
         assert_eq!(state(&b, "committer"), GhostState::Working);
     }
@@ -217,8 +214,8 @@ mod tests {
     #[test]
     fn a_subagent_profile_lights_beside_the_main_one() {
         let mut b = board();
-        b.skill_started("ghostcto:start", "");
-        b.skill_started("ghostcto:committer", "ag-1");
+        b.skill_started("bigboss", "");
+        b.skill_started("committer", "ag-1");
         assert_eq!(state(&b, "bigboss"), GhostState::Working);
         assert_eq!(state(&b, "committer"), GhostState::Working);
         assert!(b.ghost("committer").unwrap().in_subagent);
@@ -229,8 +226,8 @@ mod tests {
     #[test]
     fn idle_agent_turns_every_ghost_off() {
         let mut b = board();
-        b.skill_started("ghostcto:start", "");
-        b.skill_started("ghostcto-committer", "");
+        b.skill_started("bigboss", "");
+        b.skill_started("committer", "");
         b.agent_status(AgentStatus::Idle);
         assert!(b.ghosts.iter().all(|g| g.state == GhostState::Idle));
         assert!(!b.animating());
@@ -239,7 +236,7 @@ mod tests {
     #[test]
     fn blocked_agent_reads_needs_you_and_recovers() {
         let mut b = board();
-        b.skill_started("ghostcto:committer", "");
+        b.skill_started("committer", "");
         b.agent_status(AgentStatus::Blocked);
         assert_eq!(state(&b, "committer"), GhostState::NeedsYou);
         assert_eq!(state(&b, "bigboss"), GhostState::Idle);
@@ -251,46 +248,38 @@ mod tests {
     fn skill_started_while_blocked_needs_you() {
         let mut b = board();
         b.agent_status(AgentStatus::Blocked);
-        b.skill_started("ghostcto:committer", "");
+        b.skill_started("committer", "");
         assert_eq!(state(&b, "committer"), GhostState::NeedsYou);
     }
 
     #[test]
     fn unknown_status_keeps_state() {
         let mut b = board();
-        b.skill_started("ghostcto:committer", "");
+        b.skill_started("committer", "");
         b.agent_status(AgentStatus::Unknown);
         assert_eq!(state(&b, "committer"), GhostState::Working);
     }
 
     #[test]
-    fn other_skills_are_ignored() {
-        let mut b = board();
-        assert!(!b.skill_started("caveman:caveman", ""));
-        assert!(!b.skill_started("ghostcto:", ""));
-        assert!(b.ghosts.iter().all(|g| g.state == GhostState::Idle));
-    }
-
-    #[test]
     fn profile_missing_from_roster_is_added() {
         let mut b = board();
-        assert!(b.skill_started("ghostcto:web-designer", ""));
+        assert!(b.skill_started("web-designer", ""));
         assert_eq!(state(&b, "web-designer"), GhostState::Working);
     }
 
     #[test]
     fn history_counts_without_lighting() {
         let mut b = board();
-        b.record("ghostcto:start");
-        b.record("ghostcto:committer");
-        b.record("ghostcto:start");
+        b.record("bigboss");
+        b.record("committer");
+        b.record("bigboss");
         assert_eq!(
             b.used,
             vec![("bigboss".to_string(), 2), ("committer".to_string(), 1)]
         );
         assert_eq!(b.last.as_deref(), Some("bigboss"));
         assert!(!b.animating());
-        b.skill_started("ghostcto:committer", "");
+        b.skill_started("committer", "");
         assert_eq!(b.used[1].1, 2);
         assert_eq!(b.last.as_deref(), Some("committer"));
     }
@@ -298,7 +287,7 @@ mod tests {
     #[test]
     fn reset_clears_ghosts() {
         let mut b = board();
-        b.skill_started("ghostcto:committer", "");
+        b.skill_started("committer", "");
         b.reset(AgentStatus::Idle);
         assert!(!b.animating());
         assert_eq!(b.agent, AgentStatus::Idle);

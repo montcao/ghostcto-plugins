@@ -6,6 +6,7 @@
 //! herdr status change, a new hook event, a key or click, a finished recap, or
 //! an animation frame while a ghost is working; when nothing works it sleeps.
 
+mod contract;
 mod events;
 mod flow;
 mod herdr;
@@ -127,6 +128,9 @@ fn commits_near(cwd: &str, times: &[u64]) -> Vec<(String, String)> {
 }
 
 struct App {
+    contract: contract::Contract,
+    /// Why the built-in contract is in use, when the plugin's could not be.
+    contract_notice: Option<String>,
     state_dir: PathBuf,
     events_path: PathBuf,
     board: Board,
@@ -219,12 +223,13 @@ impl App {
     fn load_history(&mut self) {
         let status = self.board.agent;
         self.board.reset(status);
-        self.ledger = Ledger::default();
-        for event in events::read_all(&self.events_path) {
+        self.ledger = Ledger::new(self.contract.roles());
+        for mut event in events::read_all(&self.events_path) {
             if self.owns(&event) {
+                self.contract.resolve(&mut event);
                 self.ledger.apply(&event);
-                if event.kind() == Some(Kind::Skill) {
-                    self.board.record(&event.skill);
+                if let Some(slug) = &event.profile {
+                    self.board.record(slug);
                 }
             }
         }
@@ -431,11 +436,16 @@ fn run_pane() -> Result<(), String> {
         }
     });
 
+    let home = claude_home();
+    let (contract, contract_notice) = contract::load(roster::plugin_dir(&home).as_deref());
+    let roles = contract.roles();
     let mut app = App {
+        board: Board::new(roster::discover(&home, &contract), &roles.coordinator),
+        ledger: Ledger::new(roles),
+        contract,
+        contract_notice,
         state_dir: state_dir.clone(),
         events_path: events_path.clone(),
-        board: Board::new(roster::discover(&claude_home())),
-        ledger: Ledger::default(),
         agents: Vec::new(),
         watching: None,
         notice: None,
@@ -476,7 +486,7 @@ fn run_pane() -> Result<(), String> {
                 board: &app.board,
                 flow: &app.ledger.flow,
                 watching: watched.as_ref().map(|(p, t)| (p.as_str(), t.as_str())),
-                notice: app.notice.as_deref(),
+                notice: app.notice.as_deref().or(app.contract_notice.as_deref()),
                 frame: app.frame,
                 now: now(),
                 recap: recap_state,
@@ -562,16 +572,17 @@ fn run_pane() -> Result<(), String> {
                 }
                 Msg::FileChanged => {
                     let mut stopped = false;
-                    for event in tail.read_new() {
+                    for mut event in tail.read_new() {
                         if !app.owns(&event) {
                             continue;
                         }
+                        app.contract.resolve(&mut event);
                         app.ledger.apply(&event);
-                        match event.kind() {
-                            Some(Kind::Skill) => {
-                                app.board.skill_started(&event.skill, &event.agent);
+                        match (event.kind(), &event.profile) {
+                            (Some(Kind::Skill), Some(slug)) => {
+                                app.board.skill_started(slug, &event.agent);
                             }
-                            Some(Kind::Stop) => stopped = true,
+                            (Some(Kind::Stop), _) => stopped = true,
                             _ => {}
                         }
                     }

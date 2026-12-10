@@ -40,6 +40,9 @@ pub struct Event {
     pub detail: String,
     #[serde(default)]
     pub transcript: String,
+    /// The profile `skill` names, set by `Contract::resolve` once read.
+    #[serde(skip)]
+    pub profile: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]

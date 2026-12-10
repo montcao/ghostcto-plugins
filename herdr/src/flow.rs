@@ -17,8 +17,8 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
+use crate::contract::Roles;
 use crate::events::{Event, Kind};
-use crate::roster::slug_for_skill;
 
 const HISTORY: usize = 20;
 
@@ -75,9 +75,18 @@ pub struct Flow {
     pub at: Option<Stage>,
     /// The profile each agent started last in the current turn.
     active: HashMap<String, String>,
+    /// Which profiles are the Security and Committer stages.
+    roles: Roles,
 }
 
 impl Flow {
+    pub fn new(roles: Roles) -> Self {
+        Flow {
+            roles,
+            ..Flow::default()
+        }
+    }
+
     pub fn apply(&mut self, event: &Event) {
         // The first hook version wrote no time, so its events cannot be ordered.
         if event.ts == 0 {
@@ -85,8 +94,8 @@ impl Flow {
         }
         match event.kind() {
             Some(Kind::Skill) => {
-                if let Some(slug) = slug_for_skill(&event.skill) {
-                    self.active.insert(event.agent.clone(), slug);
+                if let Some(slug) = &event.profile {
+                    self.active.insert(event.agent.clone(), slug.clone());
                 }
                 self.skill(event);
             }
@@ -118,12 +127,15 @@ impl Flow {
     }
 
     fn skill(&mut self, event: &Event) {
-        match slug_for_skill(&event.skill).as_deref() {
-            Some("security") if self.current.commit.is_none() => {
+        let Some(slug) = event.profile.as_deref() else {
+            return;
+        };
+        match slug {
+            s if s == self.roles.security && self.current.commit.is_none() => {
                 self.current.security = Some(event.ts);
                 self.at = Some(Stage::Security);
             }
-            Some("committer") => {
+            s if s == self.roles.commit => {
                 self.current.commit.get_or_insert(event.ts);
                 self.at = Some(Stage::Commit);
             }
@@ -318,7 +330,7 @@ mod tests {
     use super::*;
 
     fn ev(json: String) -> Event {
-        crate::events::parse_line(&json).unwrap()
+        crate::contract::event(&json)
     }
 
     fn skill(ts: u64, skill: &str) -> Event {

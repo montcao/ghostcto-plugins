@@ -1,0 +1,66 @@
+name: profiles-compat
+
+# Runs the herdr pane against published GhostCTO profiles: the oldest release it
+# supports (pinned by commit) and the newest. A profiles release sends a
+# repository_dispatch (profiles-released) with its tag, so drift shows at once.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  repository_dispatch:
+    types: [profiles-released]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: profiles-compat-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  compat:
+    name: profiles (${{ matrix.release }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - release: oldest
+            # v1.12.0, the first release with the herdr-ghosts hook.
+            ref: 4c4aa73bcde8953d5a8c1d7853cf36c3cf9d024c
+          - release: latest
+            ref: ""
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pick the profiles revision
+        id: pick
+        env:
+          PINNED: ${{ matrix.ref }}
+          SENT_TAG: ${{ github.event.client_payload.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -n "$PINNED" ]; then ref=$PINNED
+          elif [ -n "$SENT_TAG" ]; then ref=$SENT_TAG
+          else ref=$(gh release view -R montcao/ghostcto-profiles --json tagName -q .tagName)
+          fi
+          if ! printf '%s' "$ref" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+|[0-9a-f]{40}'; then
+            echo "unexpected profiles ref" >&2; exit 1
+          fi
+          printf 'ref=%s\n' "$ref" >>"$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: montcao/ghostcto-profiles
+          ref: ${{ steps.pick.outputs.ref }}
+          path: profiles
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Pane reads this profiles release
+        env:
+          GHOSTCTO_PROFILES_DIR: ${{ github.workspace }}/profiles
+        run: cargo test --locked compat -- --ignored

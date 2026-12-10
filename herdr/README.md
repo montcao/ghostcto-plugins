@@ -52,6 +52,14 @@ that agent. Press `Tab` to watch another Claude Code agent and `q` to close.
     Rotated at 256 KB.
   - `sessions/<session>.last`: Claude's latest reply, cut to 4 KB with common
     token formats removed, for the recap. Deleted when the session ends.
+- **Which profiles exist:** the plugin's `contract/contract.json` gives each
+  profile's id, name, category, delivery role (coordinator, security review,
+  commit) and skill names, so renamed or new profiles show without a pane
+  update. A plugin without it uses the copy of contract v1 in
+  `herdr/contract/`; a newer contract than the pane reads shows a notice to
+  update the pane. CI runs the pane against the oldest supported profiles
+  release (v1.12.0) and the newest, and again whenever a profiles release
+  sends a `profiles-released` dispatch.
 - **Whether the agent is working:** herdr's agent status, pushed over its
   socket (`events.subscribe`, `pane.agent_status_changed`).
 - **Whose events:** only lines from the watched pane and the Claude Code

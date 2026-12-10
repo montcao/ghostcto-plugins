@@ -1,0 +1,145 @@
+{
+  "contract": 1,
+  "events": 1,
+  "plugin": "ghostcto",
+  "profiles": [
+    {
+      "id": "developer",
+      "name": "Developer",
+      "category": "Build",
+      "skills": [
+        "ghostcto:developer",
+        "ghostcto-developer"
+      ]
+    },
+    {
+      "id": "test-writer",
+      "name": "Test Writer",
+      "category": "Quality",
+      "skills": [
+        "ghostcto:test-writer",
+        "ghostcto-test-writer"
+      ]
+    },
+    {
+      "id": "docs-writer",
+      "name": "Docs Writer",
+      "category": "Communication",
+      "skills": [
+        "ghostcto:docs-writer",
+        "ghostcto-docs-writer"
+      ]
+    },
+    {
+      "id": "issue-triager",
+      "name": "Issue Triager",
+      "category": "Communication",
+      "skills": [
+        "ghostcto:issue-triager",
+        "ghostcto-issue-triager"
+      ]
+    },
+    {
+      "id": "pr-summarizer",
+      "name": "PR Summarizer",
+      "category": "Communication",
+      "skills": [
+        "ghostcto:pr-summarizer",
+        "ghostcto-pr-summarizer"
+      ]
+    },
+    {
+      "id": "lint-fixer",
+      "name": "Lint Fixer",
+      "category": "Quality",
+      "skills": [
+        "ghostcto:lint-fixer",
+        "ghostcto-lint-fixer"
+      ]
+    },
+    {
+      "id": "security",
+      "name": "Security",
+      "category": "Quality",
+      "role": "security-review",
+      "skills": [
+        "ghostcto:security",
+        "ghostcto-security"
+      ]
+    },
+    {
+      "id": "cicd-infrastructure",
+      "name": "CI/CD Infrastructure",
+      "category": "Build",
+      "skills": [
+        "ghostcto:cicd-infrastructure",
+        "ghostcto-cicd-infrastructure"
+      ]
+    },
+    {
+      "id": "committer",
+      "name": "Committer",
+      "category": "Quality",
+      "role": "commit",
+      "skills": [
+        "ghostcto:committer",
+        "ghostcto-committer"
+      ]
+    },
+    {
+      "id": "harness-engineer",
+      "name": "Harness Engineer",
+      "category": "Build",
+      "skills": [
+        "ghostcto:harness-engineer",
+        "ghostcto-harness-engineer"
+      ]
+    },
+    {
+      "id": "bigboss",
+      "name": "Big Boss",
+      "category": "Build",
+      "role": "coordinator",
+      "skills": [
+        "ghostcto:start",
+        "ghostcto-bigboss"
+      ]
+    },
+    {
+      "id": "mcp-apps-specialist",
+      "name": "MCP Apps Specialist",
+      "category": "Build",
+      "skills": [
+        "ghostcto:mcp-apps-specialist",
+        "ghostcto-mcp-apps-specialist"
+      ]
+    },
+    {
+      "id": "web-specialist",
+      "name": "Web Specialist",
+      "category": "Build",
+      "skills": [
+        "ghostcto:web-specialist",
+        "ghostcto-web-specialist"
+      ]
+    },
+    {
+      "id": "desktop-specialist",
+      "name": "Desktop Specialist",
+      "category": "Build",
+      "skills": [
+        "ghostcto:desktop-specialist",
+        "ghostcto-desktop-specialist"
+      ]
+    },
+    {
+      "id": "web-designer",
+      "name": "Web Designer",
+      "category": "Build",
+      "skills": [
+        "ghostcto:web-designer",
+        "ghostcto-web-designer"
+      ]
+    }
+  ]
+}

@@ -1,12 +1,14 @@
 //! Which GhostCTO profiles are installed, and the category each belongs to.
 //!
 //! Profiles are discovered at runtime from the GhostCTO Claude Code plugin and
-//! from standalone `ghostcto-*` skills. Display names come from each SKILL.md's
-//! first heading, so they follow the profile text. Categories mirror the
-//! GhostCTO catalog; a profile missing from the table shows as `Unlisted`.
+//! from standalone `ghostcto-*` skills. Names, categories and order come from
+//! the plugin contract; a profile it does not list takes its SKILL.md heading
+//! and shows as `Unlisted`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
+
+use crate::contract::Contract;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Category {
@@ -15,26 +17,6 @@ pub enum Category {
     Communication,
     Unlisted,
 }
-
-/// Mirrors `category` in the GhostCTO catalog (src/shared/profiles/catalog.ts).
-/// Order is the order ghosts appear in: Big Boss first.
-const CATALOG: &[(&str, Category)] = &[
-    ("bigboss", Category::Build),
-    ("developer", Category::Build),
-    ("test-writer", Category::Quality),
-    ("docs-writer", Category::Communication),
-    ("issue-triager", Category::Communication),
-    ("pr-summarizer", Category::Communication),
-    ("lint-fixer", Category::Quality),
-    ("security", Category::Quality),
-    ("cicd-infrastructure", Category::Build),
-    ("committer", Category::Quality),
-    ("harness-engineer", Category::Build),
-    ("mcp-apps-specialist", Category::Build),
-    ("web-specialist", Category::Build),
-    ("desktop-specialist", Category::Build),
-    ("web-designer", Category::Build),
-];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Profile {
@@ -50,51 +32,10 @@ impl Profile {
         Profile {
             slug: slug.to_string(),
             name: title_case(slug),
-            category: category_of(slug),
+            category: Category::Unlisted,
             summary: String::new(),
         }
     }
-}
-
-fn category_of(slug: &str) -> Category {
-    CATALOG
-        .iter()
-        .find(|(s, _)| *s == slug)
-        .map(|(_, c)| *c)
-        .unwrap_or(Category::Unlisted)
-}
-
-fn catalog_rank(slug: &str) -> usize {
-    CATALOG
-        .iter()
-        .position(|(s, _)| *s == slug)
-        .unwrap_or(CATALOG.len())
-}
-
-/// Maps a skill name as Claude Code reports it to a profile slug:
-/// `ghostcto:committer` (plugin) and `ghostcto-committer` (standalone skill)
-/// both become `committer`; the plugin's `start` is Big Boss.
-pub fn slug_for_skill(skill: &str) -> Option<String> {
-    let name = skill
-        .strip_prefix("ghostcto:")
-        .or_else(|| skill.strip_prefix("ghostcto-"))?;
-    plugin_skill_to_slug(name)
-}
-
-fn plugin_skill_to_slug(name: &str) -> Option<String> {
-    let valid = !name.is_empty()
-        && name.len() <= 64
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
-    if !valid {
-        return None;
-    }
-    Some(if name == "start" {
-        "bigboss".to_string()
-    } else {
-        name.to_string()
-    })
 }
 
 fn title_case(slug: &str) -> String {
@@ -138,7 +79,7 @@ fn heading(text: &str) -> Option<String> {
 
 /// Install directory of the `ghostcto` plugin, read from Claude Code's
 /// installed_plugins.json.
-fn plugin_dir(claude_home: &Path) -> Option<PathBuf> {
+pub fn plugin_dir(claude_home: &Path) -> Option<PathBuf> {
     let raw = fs::read_to_string(claude_home.join("plugins/installed_plugins.json")).ok()?;
     let json: serde_json::Value = serde_json::from_str(&raw).ok()?;
     let plugins = json.get("plugins").unwrap_or(&json).as_object()?;
@@ -155,7 +96,7 @@ fn plugin_dir(claude_home: &Path) -> Option<PathBuf> {
 }
 
 /// Every GhostCTO profile installed for this user, Big Boss first.
-pub fn discover(claude_home: &Path) -> Vec<Profile> {
+pub fn discover(claude_home: &Path, contract: &Contract) -> Vec<Profile> {
     let mut found: Vec<Profile> = Vec::new();
     let mut add = |slug: String, skill_md: PathBuf| {
         if found.iter().any(|p| p.slug == slug) {
@@ -163,9 +104,15 @@ pub fn discover(claude_home: &Path) -> Vec<Profile> {
         }
         let mut profile = Profile::from_slug(&slug);
         let text = fs::read_to_string(&skill_md).unwrap_or_default();
-        if let Some(name) = heading(&text) {
-            profile.name = name;
+        match contract.entry(&slug) {
+            Some(entry) => profile.name = entry.name.clone(),
+            None => {
+                if let Some(name) = heading(&text) {
+                    profile.name = name;
+                }
+            }
         }
+        profile.category = contract.category(&slug);
         if let Some(summary) = description(&text) {
             profile.summary = first_sentence(&summary);
         }
@@ -177,22 +124,22 @@ pub fn discover(claude_home: &Path) -> Vec<Profile> {
             if let Some(slug) = entry
                 .file_name()
                 .and_then(|n| n.to_str())
-                .and_then(plugin_skill_to_slug)
+                .and_then(|n| contract.slug_for_skill(&format!("{}:{n}", contract.plugin)))
             {
                 add(slug, entry.join("SKILL.md"));
             }
         }
     }
     for entry in read_dir_sorted(&claude_home.join("skills")) {
-        if let Some(slug) = entry
-            .file_name()
-            .and_then(|n| n.to_str())
-            .and_then(slug_for_skill)
-        {
+        if let Some(slug) = entry.file_name().and_then(|n| n.to_str()).and_then(|n| {
+            contract
+                .slug_for_skill(n)
+                .filter(|_| n.starts_with(&contract.plugin))
+        }) {
             add(slug, entry.join("SKILL.md"));
         }
     }
-    found.sort_by_key(|p| (catalog_rank(&p.slug), p.slug.clone()));
+    found.sort_by_key(|p| (contract.rank(&p.slug), p.slug.clone()));
     found
 }
 
@@ -214,27 +161,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn skill_names_map_to_slugs() {
-        assert_eq!(
-            slug_for_skill("ghostcto:committer").as_deref(),
-            Some("committer")
-        );
-        assert_eq!(
-            slug_for_skill("ghostcto-committer").as_deref(),
-            Some("committer")
-        );
-        assert_eq!(slug_for_skill("ghostcto:start").as_deref(), Some("bigboss"));
-        assert_eq!(slug_for_skill("ghostcto:Bad Name"), None);
-        assert_eq!(slug_for_skill("ghostcto:../x"), None);
-        assert_eq!(slug_for_skill("superpowers:brainstorm"), None);
-    }
-
-    #[test]
     fn unknown_slug_is_unlisted_and_title_cased() {
         let p = Profile::from_slug("data-wrangler");
         assert_eq!(p.category, Category::Unlisted);
         assert_eq!(p.name, "Data Wrangler");
-        assert_eq!(Profile::from_slug("committer").category, Category::Quality);
     }
 
     fn write(path: &Path, text: &str) {
@@ -279,7 +209,7 @@ mod tests {
         );
         write(&home.join("skills/other-skill/SKILL.md"), "# Other\n");
 
-        let found = discover(&home);
+        let found = discover(&home, &crate::contract::builtin());
         let names: Vec<_> = found
             .iter()
             .map(|p| (p.slug.as_str(), p.name.as_str()))
@@ -314,7 +244,7 @@ mod tests {
     #[test]
     fn nothing_installed_is_empty() {
         let home = temp_home("empty");
-        assert!(discover(&home).is_empty());
+        assert!(discover(&home, &crate::contract::builtin()).is_empty());
         fs::remove_dir_all(&home).unwrap();
     }
 }

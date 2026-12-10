@@ -1,0 +1,240 @@
+{
+  "comment": "Sample Claude Code hook inputs and the event the herdr-ghosts hook writes for each, with HERDR_PANE_ID set to pane and date +%s returning ts. tests/profiles/contract.test.cjs runs the real hook against every case; tools that read the events replay these to stay in step with the hook.",
+  "events": 1,
+  "pane": "w1:p1",
+  "ts": 1700000000,
+  "cases": [
+    {
+      "name": "a plugin profile starts",
+      "input": {
+        "hook_event_name": "PreToolUse",
+        "session_id": "5f0c1d2e-0000-4000-8000-000000000001",
+        "tool_name": "Skill",
+        "tool_input": {
+          "skill": "ghostcto:security"
+        }
+      },
+      "event": {
+        "v": 1,
+        "pane": "w1:p1",
+        "session": "5f0c1d2e-0000-4000-8000-000000000001",
+        "agent": "",
+        "ts": 1700000000,
+        "kind": "skill",
+        "skill": "ghostcto:security"
+      }
+    },
+    {
+      "name": "Big Boss starts through the plugin's start skill",
+      "input": {
+        "hook_event_name": "PreToolUse",
+        "session_id": "5f0c1d2e-0000-4000-8000-000000000001",
+        "tool_name": "Skill",
+        "tool_input": {
+          "skill": "ghostcto:start"
+        }
+      },
+      "event": {
+        "v": 1,
+        "pane": "w1:p1",
+        "session": "5f0c1d2e-0000-4000-8000-000000000001",
+        "agent": "",
+        "ts": 1700000000,
+        "kind": "skill",
+        "skill": "ghostcto:start"
+      }
+    },
+    {
+      "name": "a standalone profile skill starts",
+      "input": {
+        "hook_event_name": "PreToolUse",
+        "session_id": "5f0c1d2e-0000-4000-8000-000000000001",
+        "tool_name": "Skill",
+        "tool_input": {
+          "skill": "ghostcto-committer"
+        }
+      },
+      "event": {
+        "v": 1,
+        "pane": "w1:p1",
+        "session": "5f0c1d2e-0000-4000-8000-000000000001",
+        "agent": "",
+        "ts": 1700000000,
+        "kind": "skill",
+        "skill": "ghostcto-committer"
+      }
+    },
+    {
+      "name": "a profile starts inside a subagent",
+      "input": {
+        "hook_event_name": "PreToolUse",
+        "session_id": "5f0c1d2e-0000-4000-8000-000000000001",
+        "agent_id": "agent-7",
+        "tool_name": "Skill",
+        "tool_input": {
+          "skill": "ghostcto:web-designer"
+        }
+      },
+      "event": {
+        "v": 1,
+        "pane": "w1:p1",
+        "session": "5f0c1d2e-0000-4000-8000-000000000001",
+        "agent": "agent-7",
+        "ts": 1700000000,
+        "kind": "skill",
+        "skill": "ghostcto:web-designer"
+      }
+    },
+    {
+      "name": "another plugin's skill is ignored",
+      "input": {
+        "hook_event_name": "PreToolUse",
+        "session_id": "5f0c1d2e-0000-4000-8000-000000000001",
+        "tool_name": "Skill",
+        "tool_input": {
+          "skill": "superpowers:brainstorm"
+        }
+      },
+      "event": null
+    },
+    {
+      "name": "a slash command starts a profile",
+      "input": {
+        "hook_event_name": "UserPromptSubmit",
+        "session_id": "5f0c1d2e-0000-4000-8000-000000000001",
+        "prompt": "/ghostcto:committer push it"
+      },
+      "event": {
+        "v": 1,
+        "pane": "w1:p1",
+        "session": "5f0c1d2e-0000-4000-8000-000000000001",
+        "agent": "",
+        "ts": 1700000000,
+        "kind": "skill",
+        "skill": "ghostcto:committer"
+      }
+    },
+    {
+      "name": "a prompt that only mentions a profile is ignored",
+      "input": {
+        "hook_event_name": "UserPromptSubmit",
+        "session_id": "5f0c1d2e-0000-4000-8000-000000000001",
+        "prompt": "should ghostcto:security run?"
+      },
+      "event": null
+    },
+    {
+      "name": "a file edit records its path",
+      "input": {
+        "hook_event_name": "PostToolUse",
+        "session_id": "5f0c1d2e-0000-4000-8000-000000000001",
+        "tool_name": "Edit",
+        "tool_input": {
+          "file_path": "/repo/src/app.ts",
+          "old_string": "a",
+          "new_string": "b"
+        }
+      },
+      "event": {
+        "v": 1,
+        "pane": "w1:p1",
+        "session": "5f0c1d2e-0000-4000-8000-000000000001",
+        "agent": "",
+        "ts": 1700000000,
+        "kind": "tool",
+        "tool": "Edit",
+        "detail": "/repo/src/app.ts"
+      }
+    },
+    {
+      "name": "a shell command records programs, never arguments",
+      "input": {
+        "hook_event_name": "PostToolUse",
+        "session_id": "5f0c1d2e-0000-4000-8000-000000000001",
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "cd /repo && git add src/app.ts && git commit -m 'fix: secret words'"
+        }
+      },
+      "event": {
+        "v": 1,
+        "pane": "w1:p1",
+        "session": "5f0c1d2e-0000-4000-8000-000000000001",
+        "agent": "",
+        "ts": 1700000000,
+        "kind": "tool",
+        "tool": "Bash",
+        "detail": "cd, git add, git commit"
+      }
+    },
+    {
+      "name": "a subagent launch records its type",
+      "input": {
+        "hook_event_name": "PostToolUse",
+        "session_id": "5f0c1d2e-0000-4000-8000-000000000001",
+        "tool_name": "Agent",
+        "tool_input": {
+          "subagent_type": "ghostcto:scout",
+          "prompt": "find x"
+        }
+      },
+      "event": {
+        "v": 1,
+        "pane": "w1:p1",
+        "session": "5f0c1d2e-0000-4000-8000-000000000001",
+        "agent": "",
+        "ts": 1700000000,
+        "kind": "tool",
+        "tool": "Agent",
+        "detail": "ghostcto:scout"
+      }
+    },
+    {
+      "name": "other tools record only their name",
+      "input": {
+        "hook_event_name": "PostToolUse",
+        "session_id": "5f0c1d2e-0000-4000-8000-000000000001",
+        "tool_name": "WebSearch",
+        "tool_input": {
+          "query": "private question"
+        }
+      },
+      "event": {
+        "v": 1,
+        "pane": "w1:p1",
+        "session": "5f0c1d2e-0000-4000-8000-000000000001",
+        "agent": "",
+        "ts": 1700000000,
+        "kind": "tool",
+        "tool": "WebSearch",
+        "detail": ""
+      }
+    },
+    {
+      "name": "a turn end records the session log",
+      "input": {
+        "hook_event_name": "Stop",
+        "session_id": "5f0c1d2e-0000-4000-8000-000000000001",
+        "transcript_path": "/sessions/s.jsonl",
+        "last_assistant_message": "Done."
+      },
+      "event": {
+        "v": 1,
+        "pane": "w1:p1",
+        "session": "5f0c1d2e-0000-4000-8000-000000000001",
+        "agent": "",
+        "ts": 1700000000,
+        "kind": "stop",
+        "transcript": "/sessions/s.jsonl"
+      }
+    },
+    {
+      "name": "a session end writes no event",
+      "input": {
+        "hook_event_name": "SessionEnd",
+        "session_id": "5f0c1d2e-0000-4000-8000-000000000001"
+      },
+      "event": null
+    }
+  ]
+}

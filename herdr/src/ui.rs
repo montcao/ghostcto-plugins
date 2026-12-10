@@ -365,7 +365,13 @@ fn draw_recap(f: &mut Frame, area: Rect, view: &View) {
     if area.height == 0 {
         return;
     }
-    let text_area = with_portrait(f, area, view.board.ghost("bigboss"), "Big Boss", view.frame);
+    let text_area = with_portrait(
+        f,
+        area,
+        view.board.ghost(&view.board.coordinator),
+        "Big Boss",
+        view.frame,
+    );
     f.render_widget(
         Paragraph::new(recap_lines(view)).wrap(Wrap { trim: true }),
         text_area,
@@ -616,13 +622,16 @@ mod tests {
     }
 
     fn board() -> Board {
-        let mut b = Board::new(vec![
-            Profile::from_slug("bigboss"),
-            Profile::from_slug("committer"),
-        ]);
+        let mut b = Board::new(
+            vec![
+                Profile::from_slug("bigboss"),
+                Profile::from_slug("committer"),
+            ],
+            "bigboss",
+        );
         b.agent_status(AgentStatus::Working);
-        b.record("ghostcto:start");
-        b.skill_started("ghostcto:committer", "");
+        b.record("bigboss");
+        b.skill_started("committer", "");
         b
     }
 
@@ -681,7 +690,7 @@ mod tests {
             r#"{"v":1,"pane":"p","ts":110,"kind":"tool","tool":"Edit","detail":"/repo/src/a.rs"}"#,
             r#"{"v":1,"pane":"p","ts":120,"kind":"tool","tool":"Bash","detail":"cd, git commit, git push"}"#,
         ] {
-            l.apply(&crate::events::parse_line(json).unwrap());
+            l.apply(&crate::contract::event(json));
         }
         let detail = Detail {
             slug: "committer".into(),
@@ -716,7 +725,7 @@ mod tests {
             r#"{"v":1,"pane":"p","skill":"ghostcto:committer"}"#,
             r#"{"v":1,"pane":"p","ts":100,"kind":"skill","skill":"ghostcto:committer"}"#,
         ] {
-            l.apply(&crate::events::parse_line(json).unwrap());
+            l.apply(&crate::contract::event(json));
         }
         let detail = Detail {
             slug: "committer".into(),
@@ -784,7 +793,7 @@ mod tests {
 
     #[test]
     fn empty_roster_explains_what_to_install() {
-        let b = Board::new(vec![]);
+        let b = Board::new(vec![], "bigboss");
         let (screen, _) = render(40, 6, &view(&b, RecapState::None, None));
         assert!(screen[0].starts_with("No GhostCTO profiles found."));
     }
@@ -797,7 +806,7 @@ mod tests {
             r#"{"v":1,"pane":"p","ts":940,"kind":"skill","skill":"ghostcto:committer"}"#,
             r#"{"v":1,"pane":"p","ts":950,"kind":"stop"}"#,
         ] {
-            flow.apply(&crate::events::parse_line(line).unwrap());
+            flow.apply(&crate::contract::event(line));
         }
         let b = board();
         let mut v = view(&b, RecapState::None, None);

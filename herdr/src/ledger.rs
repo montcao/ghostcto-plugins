@@ -8,9 +8,9 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use crate::contract::Roles;
 use crate::events::{Event, Kind};
 use crate::flow::Flow;
-use crate::roster::slug_for_skill;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Activity {
@@ -40,11 +40,18 @@ pub struct Ledger {
 }
 
 impl Ledger {
+    pub fn new(roles: Roles) -> Self {
+        Ledger {
+            flow: Flow::new(roles),
+            ..Ledger::default()
+        }
+    }
+
     pub fn apply(&mut self, event: &Event) {
         self.flow.apply(event);
         match event.kind() {
             Some(Kind::Skill) => {
-                if let Some(slug) = slug_for_skill(&event.skill) {
+                if let Some(slug) = event.profile.clone() {
                     self.profiles
                         .entry(slug.clone())
                         .or_default()
@@ -152,7 +159,7 @@ mod tests {
     use super::*;
 
     fn ev(json: &str) -> Event {
-        crate::events::parse_line(json).unwrap()
+        crate::contract::event(json)
     }
 
     fn skill(agent: &str, ts: u64, skill: &str) -> Event {

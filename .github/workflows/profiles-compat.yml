@@ -52,15 +52,28 @@ jobs:
             echo "unexpected profiles ref" >&2; exit 1
           fi
           printf 'ref=%s\n' "$ref" >>"$GITHUB_OUTPUT"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: montcao/ghostcto-profiles
-          ref: ${{ steps.pick.outputs.ref }}
-          path: profiles
-          persist-credentials: false
+      # Fetches only the plugin's skill names and contract files as data; no
+      # profiles code is checked out or run.
+      - name: Fetch the profiles release's plugin layout and contract
+        env:
+          REF: ${{ steps.pick.outputs.ref }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          repo=repos/montcao/ghostcto-profiles
+          dir=$RUNNER_TEMP/profiles/plugins/ghostcto
+          mkdir -p "$dir/skills" "$dir/contract"
+          gh api "$repo/git/trees/$REF?recursive=1" -q '.tree[].path' >"$RUNNER_TEMP/paths"
+          grep -Ex 'plugins/ghostcto/skills/[a-z0-9-]+/SKILL\.md' "$RUNNER_TEMP/paths" | cut -d/ -f4 |
+            while read -r skill; do mkdir -p "$dir/skills/$skill"; done
+          for file in contract.json herdr-events-v1.json; do
+            if grep -qx "plugins/ghostcto/contract/$file" "$RUNNER_TEMP/paths"; then
+              gh api -H "Accept: application/vnd.github.raw" "$repo/contents/plugins/ghostcto/contract/$file?ref=$REF" >"$dir/contract/$file"
+            fi
+          done
+          ls "$dir/skills" "$dir/contract"
       - name: Install Rust
         run: rustup toolchain install stable --profile minimal && rustup default stable
       - name: Pane reads this profiles release
         env:
-          GHOSTCTO_PROFILES_DIR: ${{ github.workspace }}/profiles
+          GHOSTCTO_PROFILES_DIR: ${{ runner.temp }}/profiles
         run: cargo test --locked compat -- --ignored
